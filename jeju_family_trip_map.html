@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>제주도 가족여행 일자별 동선</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root{
+    --ink:#20303a;
+    --paper:#f6f3ea;
+    --line:#d8d2c2;
+    --accent:#1f6f78;
+    --day1:#c0392b;
+    --day2:#e08e2b;
+    --day3:#1f8a70;
+    --day4:#28527a;
+    --day5:#7d4f9e;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;height:100%;font-family:"Pretendard","Noto Sans KR",-apple-system,sans-serif;background:var(--paper);color:var(--ink);}
+  #app{display:flex;flex-direction:column;height:100%;}
+
+  header{
+    padding:18px 22px 12px;
+    border-bottom:1px solid var(--line);
+    background:var(--paper);
+    z-index:5;
+  }
+  header h1{
+    margin:0 0 2px;
+    font-size:20px;
+    font-weight:700;
+    letter-spacing:-0.01em;
+  }
+  header p{margin:0;font-size:12.5px;color:#6b6252;}
+
+  #daybar{
+    display:flex;
+    gap:6px;
+    padding:12px 22px;
+    overflow-x:auto;
+    background:var(--paper);
+    border-bottom:1px solid var(--line);
+    z-index:5;
+  }
+  .day-btn{
+    flex:0 0 auto;
+    border:1.5px solid var(--line);
+    background:#fff;
+    color:var(--ink);
+    padding:8px 14px;
+    border-radius:20px;
+    font-size:13px;
+    font-weight:600;
+    cursor:pointer;
+    white-space:nowrap;
+    transition:all .15s ease;
+  }
+  .day-btn .dot{
+    display:inline-block;width:8px;height:8px;border-radius:50%;
+    margin-right:6px;vertical-align:middle;
+  }
+  .day-btn.active{
+    color:#fff;
+    border-color:transparent;
+  }
+  .day-btn.active[data-day="1"]{background:var(--day1);}
+  .day-btn.active[data-day="2"]{background:var(--day2);}
+  .day-btn.active[data-day="3"]{background:var(--day3);}
+  .day-btn.active[data-day="4"]{background:var(--day4);}
+  .day-btn.active[data-day="5"]{background:var(--day5);}
+  .day-btn.active[data-day="all"]{background:var(--ink);}
+
+  main{flex:1;position:relative;min-height:0;}
+  #map{position:absolute;inset:0;}
+
+  #panel{
+    position:absolute;
+    right:14px;
+    top:14px;
+    width:270px;
+    max-height:calc(100% - 28px);
+    overflow-y:auto;
+    background:rgba(255,255,255,.96);
+    border:1px solid var(--line);
+    border-radius:12px;
+    box-shadow:0 6px 18px rgba(0,0,0,.08);
+    padding:14px 14px 10px;
+    z-index:400;
+  }
+  #panel h2{
+    margin:0 0 10px;
+    font-size:14px;
+    font-weight:700;
+  }
+  .stop{
+    display:flex;
+    gap:10px;
+    padding:8px 0;
+    border-top:1px dashed var(--line);
+  }
+  .stop:first-of-type{border-top:none;}
+  .stop .idx{
+    flex:0 0 22px;height:22px;border-radius:50%;
+    color:#fff;font-size:11px;font-weight:700;
+    display:flex;align-items:center;justify-content:center;
+    margin-top:1px;
+  }
+  .stop .body .time{font-size:11px;color:#8a8069;font-weight:600;}
+  .stop .body .name{font-size:13px;font-weight:700;margin:1px 0 2px;}
+  .stop .body .note{font-size:11.5px;color:#5c5346;line-height:1.4;}
+
+  .leaflet-popup-content{font-size:13px;line-height:1.5;}
+  .leaflet-popup-content b{font-size:13.5px;}
+
+  @media (max-width:640px){
+    #panel{
+      right:8px;left:8px;top:auto;bottom:8px;width:auto;
+      max-height:40%;
+    }
+    header h1{font-size:17px;}
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>제주도 가족여행 동선 지도</h1>
+    <p>7/30(목) ~ 8/3(월) · 날짜를 선택하면 해당 일자의 이동 경로만 표시됩니다</p>
+  </header>
+  <div id="daybar"></div>
+  <main>
+    <div id="map"></div>
+    <div id="panel">
+      <h2 id="panel-title">전체 일정</h2>
+      <div id="panel-body"></div>
+    </div>
+  </main>
+</div>
+
+<script>
+const DAY_COLORS = {1:"#c0392b",2:"#e08e2b",3:"#1f8a70",4:"#28527a",5:"#7d4f9e"};
+
+const DAYS = [
+  {
+    day:1, label:"Day 1 (7/30)",
+    stops:[
+      {name:"제주국제공항", lat:33.5070772, lng:126.4934311, time:"10:35", note:"렌터카 인수"},
+      {name:"구좌읍 점심(로컬 식당)", lat:33.523, lng:126.849, time:"12:40", note:"구좌읍 인근 로컬 식사 · 상호 미정 (근사 위치)"},
+      {name:"만장굴", lat:33.5282463, lng:126.7702874, time:"14:00", note:"동굴 내부 서늘함, 피서"},
+      {name:"김녕미로공원", lat:33.5368768, lng:126.7725371, time:"15:20", note:"미로 탐험"},
+      {name:"휘닉스 아일랜드(성산)", lat:33.4303109, lng:126.9293899, time:"17:10", note:"체크인 · 수영장 물놀이 · 흑돼지 저녁"}
+    ]
+  },
+  {
+    day:2, label:"Day 2 (7/31)",
+    stops:[
+      {name:"휘닉스 아일랜드(성산)", lat:33.4303109, lng:126.9293899, time:"09:30", note:"출발"},
+      {name:"제주동화마을", lat:33.4360552, lng:126.731794, time:"10:00", note:"정원 산책"},
+      {name:"김녕해수욕장", lat:33.5582327, lng:126.759787, time:"13:10", note:"물놀이①"},
+      {name:"휘닉스 아일랜드(성산)", lat:33.4303109, lng:126.9293899, time:"16:45", note:"숙소 복귀 · 낮잠"},
+      {name:"섭지코지", lat:33.4242095, lng:126.931111, time:"18:30", note:"인근에서 저녁 식사"}
+    ]
+  },
+  {
+    day:3, label:"Day 3 (8/1)",
+    stops:[
+      {name:"성산포항 여객터미널", lat:33.4728912, lng:126.9346052, time:"09:00", note:"승선"},
+      {name:"우도", lat:33.5042977, lng:126.954048, time:"09:30", note:"우도 투어"},
+      {name:"성산포항 여객터미널", lat:33.4728912, lng:126.9346052, time:"12:30", note:"복귀"},
+      {name:"블랙스톤 힐하우스(한림)", lat:33.3362391, lng:126.3128977, time:"15:35", note:"스파"},
+      {name:"디아넥스호텔(안덕)", lat:33.303058, lng:126.3928441, time:"18:05", note:"체크인 · 저녁 식사"}
+    ]
+  },
+  {
+    day:4, label:"Day 4 (8/2)",
+    stops:[
+      {name:"디아넥스호텔(안덕)", lat:33.303058, lng:126.3928441, time:"09:30", note:"조식 후 출발"},
+      {name:"오설록 티뮤지엄", lat:33.3059438, lng:126.289437, time:"09:50", note:"오설록 & 이니스프리 하우스"},
+      {name:"협재해수욕장", lat:33.3942945, lng:126.2398813, time:"13:10", note:"물놀이②"},
+      {name:"디아넥스호텔(안덕)", lat:33.303058, lng:126.3928441, time:"16:40", note:"아라고나이트 고온천 · 저녁 식사"}
+    ]
+  },
+  {
+    day:5, label:"Day 5 (8/3)",
+    stops:[
+      {name:"디아넥스호텔(안덕)", lat:33.303058, lng:126.3928441, time:"09:30", note:"체크아웃"},
+      {name:"동문재래시장", lat:33.5120448, lng:126.5282794, time:"11:30", note:"쇼핑 · 마지막 식사"},
+      {name:"용두암", lat:33.5157583, lng:126.5116346, time:"14:30", note:"해안도로 카페거리"},
+      {name:"제주국제공항", lat:33.5070772, lng:126.4934311, time:"15:50", note:"렌터카 반납 · 귀경"}
+    ]
+  }
+];
+
+const map = L.map('map', {zoomControl:true}).setView([33.40, 126.55], 10.4);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom:19,
+  attribution:'&copy; OpenStreetMap contributors'
+}).addTo(map);
+
+let layers = []; // {day, markerGroup, line}
+
+function numberIcon(num, color){
+  return L.divIcon({
+    className:'',
+    html:`<div style="
+      width:26px;height:26px;border-radius:50% 50% 50% 0;
+      background:${color};transform:rotate(-45deg);
+      display:flex;align-items:center;justify-content:center;
+      box-shadow:0 2px 5px rgba(0,0,0,.35); border:2px solid #fff;">
+      <span style="transform:rotate(45deg);color:#fff;font-size:11px;font-weight:700;">${num}</span>
+    </div>`,
+    iconSize:[26,26],
+    iconAnchor:[13,26],
+    popupAnchor:[0,-24]
+  });
+}
+
+DAYS.forEach(d=>{
+  const color = DAY_COLORS[d.day];
+  const group = L.layerGroup();
+  const latlngs = [];
+  d.stops.forEach((s,i)=>{
+    latlngs.push([s.lat,s.lng]);
+    const m = L.marker([s.lat,s.lng], {icon:numberIcon(i+1,color)})
+      .bindPopup(`<b>${s.name}</b><br>${s.time} · ${s.note}`);
+    group.addLayer(m);
+  });
+  const line = L.polyline(latlngs, {color:color, weight:3.5, opacity:0.85, dashArray:'1,0'});
+  group.addLayer(line);
+  layers.push({day:d.day, group});
+});
+
+// day bar
+const bar = document.getElementById('daybar');
+const allBtn = document.createElement('button');
+allBtn.className = 'day-btn active';
+allBtn.dataset.day = 'all';
+allBtn.textContent = '전체';
+bar.appendChild(allBtn);
+
+DAYS.forEach(d=>{
+  const btn = document.createElement('button');
+  btn.className = 'day-btn';
+  btn.dataset.day = d.day;
+  btn.innerHTML = `<span class="dot" style="background:${DAY_COLORS[d.day]}"></span>${d.label}`;
+  bar.appendChild(btn);
+});
+
+function renderPanel(day){
+  const title = document.getElementById('panel-title');
+  const body = document.getElementById('panel-body');
+  body.innerHTML = '';
+  if(day==='all'){
+    title.textContent = '전체 일정 (날짜를 선택하세요)';
+    return;
+  }
+  const d = DAYS.find(x=>x.day==day);
+  title.textContent = d.label;
+  d.stops.forEach((s,i)=>{
+    const div = document.createElement('div');
+    div.className = 'stop';
+    div.innerHTML = `
+      <div class="idx" style="background:${DAY_COLORS[d.day]}">${i+1}</div>
+      <div class="body">
+        <div class="time">${s.time}</div>
+        <div class="name">${s.name}</div>
+        <div class="note">${s.note}</div>
+      </div>`;
+    body.appendChild(div);
+  });
+}
+
+function showDay(day){
+  layers.forEach(l=>{
+    map.removeLayer(l.group);
+    if(day==='all' || l.day==day){
+      map.addLayer(l.group);
+    }
+  });
+  document.querySelectorAll('.day-btn').forEach(b=>{
+    b.classList.toggle('active', b.dataset.day==day);
+  });
+  renderPanel(day);
+
+  // fit bounds
+  if(day==='all'){
+    const all = DAYS.flatMap(d=>d.stops.map(s=>[s.lat,s.lng]));
+    map.fitBounds(all, {padding:[30,30]});
+  }else{
+    const d = DAYS.find(x=>x.day==day);
+    map.fitBounds(d.stops.map(s=>[s.lat,s.lng]), {padding:[60,60]});
+  }
+}
+
+bar.addEventListener('click', e=>{
+  const btn = e.target.closest('.day-btn');
+  if(!btn) return;
+  showDay(btn.dataset.day);
+});
+
+showDay('all');
+</script>
+</body>
+</html>
